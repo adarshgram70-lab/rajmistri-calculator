@@ -30,7 +30,7 @@ function showAuth(){ $("auth").classList.remove("hidden");$("app").classList.add
 if(configured){ if(localStorage.getItem("rajmistri_signed_in")==="1" && !navigator.onLine) showApp(); else initFirebase().catch(e=>{$("authMsg").textContent="Firebase সংযোগ সমস্যা: "+e.message;}); }
 $("googleLogin").onclick=async()=>{
  if(!auth){$("authMsg").textContent="Google লগইন চালু করতে Firebase Console-এর কনফিগারেশন app.js ফাইলে বসাতে হবে।";return;}
- try{await signInWithPopup(auth,new GoogleAuthProvider());}catch(e){$("authMsg").textContent="লগইন হয়নি: "+e.message;}
+ try{await window.__firebase.signInWithPopup(auth,new window.__firebase.GoogleAuthProvider());}catch(e){$("authMsg").textContent="লগইন হয়নি: "+e.message;}
 };
 $("logout").onclick=()=>{localStorage.removeItem("rajmistri_signed_in");if(auth&&window.__firebase)window.__firebase.signOut(auth);else showAuth();};
 function openPage(name){page=name;$("home").classList.add("hidden");$("calc").classList.remove("hidden");$("back").classList.remove("hidden");$("pageTitle").textContent=name+" হিসাব";$("result").classList.add("hidden");}
