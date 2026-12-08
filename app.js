@@ -1,4 +1,4 @@
-// Firebase Console থেকে নিজের Web App-এর config এখানে বসাতে হবে।
+// Firebase Google login: Android-friendly redirect flow
 const firebaseConfig = {
   apiKey: "AIzaSyAUYIhshblrRUSF1f7Xfrzu_VEFsfRp_kg",
   authDomain: "rajmistri-calculator.firebaseapp.com",
@@ -9,17 +9,37 @@ const firebaseConfig = {
   measurementId: "G-VQJGNSZ632"
 };
 const configured = !Object.values(firebaseConfig).some(v => String(v).startsWith("PASTE_"));
-let auth = null, firebaseReady = false;
+let auth = null, firebaseReady = false, firebaseApi = null, firebaseInitPromise = null;
 async function initFirebase(){
-  if(!configured || firebaseReady || !navigator.onLine) return;
-  const [{initializeApp},{getAuth,GoogleAuthProvider,signInWithPopup,onAuthStateChanged,getRedirectResult,signOut}] = await Promise.all([
-    import("https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js"),
-    import("https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js")
-  ]);
-  const fb=initializeApp(firebaseConfig); auth=getAuth(fb); firebaseReady=true;
-  onAuthStateChanged(auth,u=>{user=u;if(u){localStorage.setItem("rajmistri_signed_in","1");showApp();}else{localStorage.removeItem("rajmistri_signed_in");showAuth();}});
-  try{await getRedirectResult(auth);}catch(e){$("authMsg").textContent="লগইন সমস্যা: "+e.message;}
-  window.__firebase={GoogleAuthProvider,signInWithPopup,signOut};
+  if(firebaseReady) return;
+  if(firebaseInitPromise) return firebaseInitPromise;
+  firebaseInitPromise = (async()=>{
+    if(!configured) throw new Error("Firebase config বসানো নেই");
+    if(!navigator.onLine) throw new Error("প্রথম Google লগইনের জন্য ইন্টারনেট চালু করুন");
+    const [appMod, authMod] = await Promise.all([
+      import("https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js"),
+      import("https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js")
+    ]);
+    const fb = appMod.initializeApp(firebaseConfig);
+    auth = authMod.getAuth(fb);
+    firebaseApi = {
+      GoogleAuthProvider: authMod.GoogleAuthProvider,
+      signInWithRedirect: authMod.signInWithRedirect,
+      getRedirectResult: authMod.getRedirectResult,
+      signOut: authMod.signOut,
+      onAuthStateChanged: authMod.onAuthStateChanged
+    };
+    firebaseReady = true;
+    firebaseApi.onAuthStateChanged(auth, u => {
+      user = u;
+      if(u){ localStorage.setItem("rajmistri_signed_in","1"); showApp(); }
+      else { localStorage.removeItem("rajmistri_signed_in"); showAuth(); }
+    });
+    try { await firebaseApi.getRedirectResult(auth); }
+    catch(e) { $("authMsg").textContent = "লগইন সমস্যা: " + (e?.message || String(e)); }
+  })();
+  try { await firebaseInitPromise; }
+  catch(e) { firebaseInitPromise = null; throw e; }
 }
 const $ = id => document.getElementById(id);
 const sections = ["ফুটিং","পিলার","গ্রেড বিম","ছাদ বিম","ছাদ ঢালাই","ইটের গাঁথুনি","প্লাস্টার","সিঁড়ি","লিন্টার"];
@@ -27,12 +47,23 @@ let page = sections[0], user = null;
 sections.forEach(name => { const b=document.createElement("button");b.className="tile";b.textContent=name;b.onclick=()=>openPage(name);$("nav").appendChild(b); });
 function showApp(){ $("auth").classList.add("hidden");$("app").classList.remove("hidden");$("logout").classList.remove("hidden");$("welcome").textContent=`স্বাগতম, ${user?.displayName||"ব্যবহারকারী"}`; }
 function showAuth(){ $("auth").classList.remove("hidden");$("app").classList.add("hidden");$("logout").classList.add("hidden"); }
-if(configured){ if(localStorage.getItem("rajmistri_signed_in")==="1" && !navigator.onLine) showApp(); else initFirebase().catch(e=>{$("authMsg").textContent="Firebase সংযোগ সমস্যা: "+e.message;}); }
+if(configured){
+  if(localStorage.getItem("rajmistri_signed_in")==="1" && !navigator.onLine) showApp();
+  else initFirebase().catch(e=>{$("authMsg").textContent="Firebase সংযোগ সমস্যা: "+(e?.message || String(e));});
+}
 $("googleLogin").onclick=async()=>{
- if(!auth){$("authMsg").textContent="Google লগইন চালু করতে Firebase Console-এর কনফিগারেশন app.js ফাইলে বসাতে হবে।";return;}
- try{await window.__firebase.signInWithPopup(auth,new window.__firebase.GoogleAuthProvider());}catch(e){$("authMsg").textContent="লগইন হয়নি: "+e.message;}
+  try{
+    await initFirebase();
+    const provider = new firebaseApi.GoogleAuthProvider();
+    await firebaseApi.signInWithRedirect(auth, provider);
+  }catch(e){
+    $("authMsg").textContent="লগইন হয়নি: "+(e?.message || String(e));
+  }
 };
-$("logout").onclick=()=>{localStorage.removeItem("rajmistri_signed_in");if(auth&&window.__firebase)window.__firebase.signOut(auth);else showAuth();};
+$("logout").onclick=()=>{
+  localStorage.removeItem("rajmistri_signed_in");
+  if(auth && firebaseApi) firebaseApi.signOut(auth).catch(console.error); else showAuth();
+};
 function openPage(name){page=name;$("home").classList.add("hidden");$("calc").classList.remove("hidden");$("back").classList.remove("hidden");$("pageTitle").textContent=name+" হিসাব";$("result").classList.add("hidden");}
 $("back").onclick=()=>{$("calc").classList.add("hidden");$("home").classList.remove("hidden");$("back").classList.add("hidden");};
 const val=id=>Math.max(0,Number($(id).value)||0), fmt=x=>Number(x).toLocaleString("en-US",{maximumFractionDigits:2});
